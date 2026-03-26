@@ -1,4 +1,6 @@
 """ Mediafusion scraper module """
+# PATCH: Removed elfhosted URL block from validate()
+# PATCH: Added Real-Debrid streaming_provider to encrypt-user-data payload
 
 from typing import Dict
 
@@ -53,9 +55,6 @@ class Mediafusion:
         if not self.settings.url:
             logger.error("Mediafusion URL is not configured and will not be used.")
             return False
-        if "elfhosted" in self.settings.url.lower():
-            logger.warning("Elfhosted Mediafusion instance is no longer supported. Please use a different instance.")
-            return False
         if not isinstance(self.timeout, int) or self.timeout <= 0:
             logger.error("Mediafusion timeout is not set or invalid.")
             return False
@@ -63,11 +62,8 @@ class Mediafusion:
             logger.error("Mediafusion ratelimit must be a valid boolean.")
             return False
 
+        rd_settings = self.app_settings.downloaders.real_debrid
         payload = {
-            # "selected_resolutions": [
-            #     "4k", "2160p", "1440p",
-            #     "1080p", "720p", "480p", None
-            # ],
             "max_streams_per_resolution": 100,
             "live_search_streams": True,
             "show_full_torrent_name": True,
@@ -75,6 +71,11 @@ class Mediafusion:
             "nudity_filter": ["Disable"],
             "certification_filter": ["Disable"],
         }
+        if rd_settings.enabled and rd_settings.api_key:
+            payload["streaming_provider"] = {
+                "service": "realdebrid",
+                "token": rd_settings.api_key,
+            }
 
         url = f"{self.settings.url}/encrypt-user-data"
         headers = {"Content-Type": "application/json"}

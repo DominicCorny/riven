@@ -43,13 +43,17 @@ def process_event(emitted_by: Service, existing_item: MediaItem | None = None, c
 
     elif existing_item is not None and existing_item.last_state == States.Indexed:
         next_service = Scraping
-        if emitted_by != Scraping and Scraping.should_submit(existing_item):
-            items_to_submit = [existing_item]
-            logger.debug(f"Next service: {next_service.__name__} for {existing_item.id}")
-        elif existing_item.type == "show":
+        # PATCH: For shows, skip show-level scrape and submit seasons directly.
+        # Show-level scraping searches too broadly and the result filter discards
+        # season packs that don't contain ALL seasons. Season-level scraping finds
+        # season packs reliably.
+        if existing_item.type == "show":
             items_to_submit = [s for s in existing_item.seasons if s.last_state in [States.Indexed, States.PartiallyCompleted, States.Unknown] and Scraping.should_submit(s)]
             if items_to_submit:
                 logger.debug(f"Next service: {next_service.__name__} for {len(items_to_submit)} seasons from {existing_item.id}")
+        elif emitted_by != Scraping and Scraping.should_submit(existing_item):
+            items_to_submit = [existing_item]
+            logger.debug(f"Next service: {next_service.__name__} for {existing_item.id}")
         elif existing_item.type == "season":
             items_to_submit = [e for e in existing_item.episodes if e.last_state in [States.Indexed, States.Unknown] and Scraping.should_submit(e)]
             if items_to_submit:

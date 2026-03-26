@@ -2,6 +2,7 @@ import linecache
 import os
 import threading
 import time
+import traceback
 from datetime import datetime
 from queue import Empty
 
@@ -294,6 +295,12 @@ class Program(threading.Thread):
             snapshot = tracemalloc.take_snapshot()
             self.display_top_allocators(snapshot)
 
+    # PATCH: Wrap event processing in try-except so a single bad event cannot
+    # kill the main event-loop thread.  Without this, any unhandled exception
+    # from get_item_by_id / process_event / submit_job silently terminates the
+    # thread — the BackgroundScheduler keeps running (so _update_ongoing still
+    # fires), but no events are ever processed again until the container is
+    # restarted.  This was the root cause of items getting stuck after scraping.
     def run(self):
         while self.initialized:
             if not self.validate():
@@ -310,25 +317,28 @@ class Program(threading.Thread):
                 time.sleep(0.1)
                 continue
 
-            existing_item: MediaItem = db_functions.get_item_by_id(event.item_id)
+            try:
+                existing_item: MediaItem = db_functions.get_item_by_id(event.item_id)
 
-            next_service, items_to_submit = process_event(
-                event.emitted_by, existing_item, event.content_item
-            )
+                next_service, items_to_submit = process_event(
+                    event.emitted_by, existing_item, event.content_item
+                )
 
-            for item_to_submit in items_to_submit:
-                if not next_service:
-                    self.em.add_event_to_queue(Event("StateTransition", item_id=item_to_submit.id))
-                else:
-                    # We are in the database, pass on id.
-                    if item_to_submit.id:
-                        event = Event(next_service, item_id=item_to_submit.id)
-                    # We are not, lets pass the MediaItem
+                for item_to_submit in items_to_submit:
+                    if not next_service:
+                        self.em.add_event_to_queue(Event("StateTransition", item_id=item_to_submit.id))
                     else:
-                        event = Event(next_service, content_item=item_to_submit)
+                        # We are in the database, pass on id.
+                        if item_to_submit.id:
+                            event = Event(next_service, item_id=item_to_submit.id)
+                        # We are not, lets pass the MediaItem
+                        else:
+                            event = Event(next_service, content_item=item_to_submit)
 
-                    # Event will be added to running when job actually starts in submit_job
-                    self.em.submit_job(next_service, self, event)
+                        # Event will be added to running when job actually starts in submit_job
+                        self.em.submit_job(next_service, self, event)
+            except Exception:
+                logger.error(f"Error processing event {event.log_message}: {traceback.format_exc()}")
 
     def stop(self):
         if not self.initialized:
@@ -438,7 +448,7 @@ class Program(threading.Thread):
 
                         # Final commit for any remaining items
                         session.commit()
-                        
+
                         progress.update(task, log="Finished Indexing Symlinks!")
 
                     if errors:
