@@ -4,6 +4,7 @@ import pathlib
 from babelfish import Language
 from loguru import logger
 from subliminal import ProviderPool, Video, region, save_subtitles
+from subliminal.subtitle import Subtitle as SubliminalSubtitle
 from subliminal.exceptions import AuthenticationError
 
 from program.media.subtitle import Subtitle
@@ -67,7 +68,11 @@ class Subliminal:
             try:
                 video = Video.fromname(real_name)
                 video.symlink_path = item.symlink_path
-                video.subtitle_languages = get_existing_subtitles(pathlib.Path(item.symlink_path).stem, pathlib.Path(item.symlink_path).parent)
+                # PATCH: subtitle_languages is a read-only property in newer subliminal;
+                # populate video.subtitles instead so the property computes correctly.
+                for lang in get_existing_subtitles(pathlib.Path(item.symlink_path).stem, pathlib.Path(item.symlink_path).parent):
+                    sub = SubliminalSubtitle(lang)
+                    video.subtitles.append(sub)
                 return video, self.pool.download_best_subtitles(self.pool.list_subtitles(video, self.languages), video, self.languages)
             except ValueError:
                 logger.error(f"Could not parse video name: {real_name}")
@@ -125,7 +130,10 @@ def _scan_videos(directory):
                 video.symlink = pathlib.Path(video_path)
 
                 # Scan for subtitle files
-                video.subtitle_languages = get_existing_subtitles(video.symlink.stem, pathlib.Path(root))
+                # PATCH: populate video.subtitles instead of read-only subtitle_languages
+                for lang in get_existing_subtitles(video.symlink.stem, pathlib.Path(root)):
+                    sub = SubliminalSubtitle(lang)
+                    video.subtitles.append(sub)
                 videos.append(video)
     return videos
 
