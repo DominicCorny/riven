@@ -80,12 +80,13 @@ class Subliminal:
 
     def save_subtitles(self, video, subtitles, item):
         for subtitle in subtitles:
-            original_name = video.name
-            video.name = pathlib.Path(video.symlink_path)
+            # PATCH: video.name is read-only in newer subliminal; use _name directly
+            original_name = video._name
+            video._name = str(pathlib.Path(video.symlink_path))
             saved = save_subtitles(video, [subtitle])
             for subtitle in saved:
                 logger.info(f"Downloaded ({subtitle.language}) subtitle for {pathlib.Path(item.symlink_path).stem}")
-            video.name = original_name
+            video._name = original_name
 
 
     def run(self, item):
