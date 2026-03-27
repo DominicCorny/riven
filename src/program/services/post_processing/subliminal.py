@@ -4,7 +4,6 @@ import pathlib
 from babelfish import Language
 from loguru import logger
 from subliminal import ProviderPool, Video, region, save_subtitles
-from subliminal.subtitle import Subtitle as SubliminalSubtitle
 from subliminal.exceptions import AuthenticationError
 
 from program.media.subtitle import Subtitle
@@ -68,11 +67,7 @@ class Subliminal:
             try:
                 video = Video.fromname(real_name)
                 video.symlink_path = item.symlink_path
-                # PATCH: subtitle_languages is a read-only property in newer subliminal;
-                # populate video.subtitles instead so the property computes correctly.
-                for lang in get_existing_subtitles(pathlib.Path(item.symlink_path).stem, pathlib.Path(item.symlink_path).parent):
-                    sub = SubliminalSubtitle(lang)
-                    video.subtitles.append(sub)
+                video.subtitle_languages = get_existing_subtitles(pathlib.Path(item.symlink_path).stem, pathlib.Path(item.symlink_path).parent)
                 return video, self.pool.download_best_subtitles(self.pool.list_subtitles(video, self.languages), video, self.languages)
             except ValueError:
                 logger.error(f"Could not parse video name: {real_name}")
@@ -80,13 +75,12 @@ class Subliminal:
 
     def save_subtitles(self, video, subtitles, item):
         for subtitle in subtitles:
-            # PATCH: video.name is read-only in newer subliminal; use _name directly
-            original_name = video._name
-            video._name = str(pathlib.Path(video.symlink_path))
+            original_name = video.name
+            video.name = pathlib.Path(video.symlink_path)
             saved = save_subtitles(video, [subtitle])
             for subtitle in saved:
                 logger.info(f"Downloaded ({subtitle.language}) subtitle for {pathlib.Path(item.symlink_path).stem}")
-            video._name = original_name
+            video.name = original_name
 
 
     def run(self, item):
@@ -131,10 +125,7 @@ def _scan_videos(directory):
                 video.symlink = pathlib.Path(video_path)
 
                 # Scan for subtitle files
-                # PATCH: populate video.subtitles instead of read-only subtitle_languages
-                for lang in get_existing_subtitles(video.symlink.stem, pathlib.Path(root)):
-                    sub = SubliminalSubtitle(lang)
-                    video.subtitles.append(sub)
+                video.subtitle_languages = get_existing_subtitles(video.symlink.stem, pathlib.Path(root))
                 videos.append(video)
     return videos
 
