@@ -45,7 +45,11 @@ class RealDebridAPI:
 
     def __init__(self, api_key: str, proxy_url: Optional[str] = None):
         self.api_key = api_key
-        rate_limit_params = get_rate_limit_params(per_minute=200)  # Real-Debrid allows 250/min, using 200 to be safe
+        # use_memory_list=True swaps pyrate_limiter's MemoryQueueBucket (Queue(maxsize=N), put blocks
+        # indefinitely when full) for MemoryListBucket (drops overflow). Without it, a single 429
+        # triggers requests_ratelimiter._fill_bucket() to push ~N filler timestamps into the bucket,
+        # which deadlocks the single Downloader worker thread for the rest of the process lifetime.
+        rate_limit_params = get_rate_limit_params(per_minute=200, use_memory_list=True)  # RD allows 250/min
         retry_policy = get_retry_policy(retries=2, backoff_factor=0.5, status_forcelist=[429, 500, 502, 503, 504])
         self.session = create_service_session(rate_limit_params=rate_limit_params, retry_policy=retry_policy)
         self.session.headers.update({"Authorization": f"Bearer {api_key}"})
